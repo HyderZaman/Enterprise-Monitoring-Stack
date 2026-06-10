@@ -1,0 +1,150 @@
+# 📊 Enterprise Monitoring Stack
+
+> Full-stack infrastructure monitoring for enterprise environments using Zabbix, Grafana & SNMP
+
+![Zabbix](https://img.shields.io/badge/Zabbix-CC0000?style=for-the-badge&logo=zabbix&logoColor=white)
+![Librenms](https://img.shields.io/badge/Librenms-CC0000?style=for-the-badge&logo=zabbix&logoColor=white)
+![Solar-Wind](https://img.shields.io/badge/SolarWinds Orion-CC0000?style=for-the-badge&logo=zabbix&logoColor=white)
+![Solar-Wind](https://img.shields.io/badge/SolarWinds Kiwi-CC0000?style=for-the-badge&logo=zabbix&logoColor=white)
+![Grafana](https://img.shields.io/badge/Grafana-F46800?style=for-the-badge&logo=grafana&logoColor=white)
+![SNMP](https://img.shields.io/badge/SNMP-Monitoring-blue?style=for-the-badge)
+
+---
+
+## 🏗️ Architecture
+
+```
+                    ┌─────────────┐
+                    │   Grafana   │  :3000
+                    │  Dashboard  │
+                    └──────┬──────┘
+                           │
+                    ┌──────┴──────┐
+                    │   Zabbix    │  :8080
+                    │   Server    │
+                    └──────┬──────┘
+                           │
+          ┌────────────────┼────────────────┐
+          │                │                │
+   ┌──────┴─────┐  ┌───────┴──────┐  ┌─────┴──────┐
+   │  MikroTik  │  │    Linux     │  │  Windows   │
+   │   SNMP     │  │   Agent      │  │   Agent    │
+   └────────────┘  └──────────────┘  └────────────┘
+```
+
+---
+
+## 🔧 Zabbix Setup
+
+```bash
+# Install Zabbix Server
+wget https://repo.zabbix.com/zabbix/6.4/ubuntu/pool/main/z/zabbix-release/zabbix-release_6.4-1+ubuntu22.04_all.deb
+dpkg -i zabbix-release_6.4-1+ubuntu22.04_all.deb
+apt update
+apt install -y zabbix-server-mysql zabbix-frontend-php zabbix-apache-conf zabbix-sql-scripts zabbix-agent
+
+# Configure database
+mysql -uroot -p -e "create database zabbix character set utf8mb4 collate utf8mb4_bin;"
+mysql -uroot -p -e "grant all privileges on zabbix.* to zabbix@localhost identified by 'password';"
+zcat /usr/share/zabbix-sql-scripts/mysql/server.sql.gz | mysql -uzabbix -p zabbix
+
+# Start services
+systemctl enable --now zabbix-server zabbix-agent apache2
+```
+
+---
+
+## 📈 Grafana Dashboard
+
+```bash
+# Install Grafana
+apt install -y grafana
+
+# Configure Zabbix datasource
+cat > /etc/grafana/provisioning/datasources/zabbix.yaml << EOF
+apiVersion: 1
+datasources:
+  - name: Zabbix
+    type: alexanderzobnin-zabbix-datasource
+    url: http://localhost:8080/zabbix
+    jsonData:
+      username: Admin
+      password: zabbix
+EOF
+
+systemctl enable --now grafana-server
+```
+
+---
+
+## 🔌 SNMP Monitoring
+
+```bash
+# MikroTik SNMP Configuration
+/snmp set enabled=yes
+/snmp community add name=public addresses=172.16.0.0/23
+
+# Linux SNMP Agent
+apt install -y snmpd
+cat > /etc/snmp/snmpd.conf << EOF
+rocommunity public 172.16.0.0/23
+syslocation Server Room HMC
+syscontact admin@hmchyd.org
+EOF
+systemctl restart snmpd
+```
+
+---
+
+## 🌐 MikroTik Monitoring
+
+```yaml
+# Zabbix Template: MikroTik RouterOS
+Items:
+  - CPU Usage: 1.3.6.1.4.1.14988.1.1.3.14.0
+  - Memory Usage: 1.3.6.1.4.1.14988.1.1.3.13.0
+  - Interface Traffic: 1.3.6.1.2.1.2.2.1.10/16
+  - Board Temperature: 1.3.6.1.4.1.14988.1.1.3.11.0
+
+Triggers:
+  - CPU > 80%: WARNING
+  - CPU > 95%: HIGH
+  - Memory > 90%: HIGH
+  - Interface Down: DISASTER
+```
+
+---
+
+## 🔔 Alerting Configuration
+
+```bash
+# Email alerts in Zabbix
+# Administration > Media types > Email
+SMTP server: mail.hmchyd.org
+SMTP port: 587
+SMTP email: zabbix@hmchyd.org
+
+# Telegram alerts
+Bot token: YOUR_BOT_TOKEN
+Chat ID: YOUR_CHAT_ID
+
+# Alert script
+#!/bin/bash
+curl -s -X POST https://api.telegram.org/bot${TOKEN}/sendMessage \
+  -d chat_id=${CHAT_ID} \
+  -d text="🚨 ALERT: ${1} - ${2}"
+```
+
+---
+
+## ✅ Monitored Infrastructure
+
+| Component | Tool | Metrics |
+|-----------|------|---------|
+| MikroTik Routers | SNMP + Zabbix | CPU, RAM, Interfaces, Traffic |
+| Linux Servers | Zabbix Agent | CPU, RAM, Disk, Services |
+| Windows Servers | Zabbix Agent | CPU, RAM, Event Logs |
+| Proxmox VMs | Zabbix Agent | VM Status, Resources |
+| Synology NAS | SNMP | Storage, Health |
+| Switches | SNMP | Port Status, Traffic |
+| VoIP (FreePBX) | Zabbix | Call Quality, Trunks |
